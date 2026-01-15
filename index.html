@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Зарплатний Калькулятор</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 20px; background: #0f172a; color: white; line-height: 1.5; }
+        .container { max-width: 900px; margin: 0 auto; }
+        .card { background: #1e293b; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
+        h2, h3 { margin-top: 0; color: #38bdf8; }
+        input, select, button { width: 100%; padding: 12px; margin: 8px 0; border-radius: 8px; border: 1px solid #334155; font-size: 16px; background: #0f172a; color: white; box-sizing: border-box; }
+        button { background: #22c55e; border: none; font-weight: bold; cursor: pointer; transition: background 0.2s; }
+        button:hover { background: #16a34a; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; background: #1e293b; }
+        th, td { border: 1px solid #334155; padding: 10px; text-align: left; }
+        th { background: #334155; color: #38bdf8; }
+        .summary-row { background: #0f172a; font-weight: bold; }
+        .tabs { display: flex; gap: 10px; margin-bottom: 20px; }
+        .tab { padding: 10px 20px; background: #334155; border-radius: 8px; cursor: pointer; }
+        .tab.active { background: #38bdf8; color: #0f172a; font-weight: bold; }
+        .hidden { display: none; }
+        .user-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 15px; }
+        .user-tag { background: #38bdf8; color: #0f172a; padding: 4px 12px; border-radius: 16px; font-size: 14px; font-weight: bold; cursor: pointer; }
+        .comment { font-size: 0.85em; color: #94a3b8; display: block; margin-top: 4px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>💰 Зарплатна Система</h2>
+
+        <div class="tabs">
+            <div class="tab active" onclick="switchTab('input')">Введення даних</div>
+            <div class="tab" onclick="switchTab('reports')">Звіти працівників</div>
+        </div>
+
+        <div id="tab-input">
+            <div class="card">
+                <h3>Додати чек</h3>
+                <label>Дата:</label>
+                <input type="date" id="date">
+                <label>Працівники (через кому):</label>
+                <input type="text" id="names" placeholder="Іван, Петро">
+                <label>Сума чека (грн):</label>
+                <input type="number" id="amount" placeholder="500">
+                <label>Додаткова оплата (грн, кожному):</label>
+                <input type="number" id="extraPay" placeholder="0">
+                <label>Опис (коментар):</label>
+                <input type="text" id="description" placeholder="Наприклад: премія">
+                <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                    <input type="checkbox" id="isNight" style="width: auto; margin: 0;"> Нічна зміна (завжди 50%)
+                </label>
+                <button onclick="addEntry()">Додати запис</button>
+            </div>
+
+            <div class="card">
+                <h3>Записи</h3>
+                <div style="overflow-x: auto;">
+                    <table id="daily-table">
+                        <thead>
+                            <tr>
+                                <th>Дата / Опис</th>
+                                <th>Працівники</th>
+                                <th>Сума</th>
+                                <th>% за день</th>
+                                <th>З/П на кожного (+дод)</th>
+                                <th>Дія</th>
+                            </tr>
+                        </thead>
+                        <tbody id="daily-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div id="tab-reports" class="hidden">
+            <div class="card">
+                <h3>Виберіть працівника</h3>
+                <div id="user-tags" class="user-list"></div>
+                <div id="selected-user-info">
+                    <h4 id="current-worker-name">Оберіть працівника зі списку вище</h4>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Зарплата за періодами</h3>
+                <div style="overflow-x: auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Працівник</th>
+                                <th>Період</th>
+                                <th>Сума З/П</th>
+                            </tr>
+                        </thead>
+                        <tbody id="period-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let data = JSON.parse(localStorage.getItem('salary_data') || '[]');
+        let hiddenWorkers = JSON.parse(localStorage.getItem('hidden_workers') || '[]');
+        
+        document.getElementById('date').valueAsDate = new Date();
+
+        function switchTab(tab) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelector(`.tab[onclick="switchTab('${tab}')"]`).classList.add('active');
+            document.getElementById('tab-input').classList.add('hidden');
+            document.getElementById('tab-reports').classList.add('hidden');
+            document.getElementById(`tab-${tab}`).classList.remove('hidden');
+            if (tab === 'reports') renderReports();
+        }
+
+        function addEntry() {
+            const date = document.getElementById('date').value;
+            const namesStr = document.getElementById('names').value;
+            const amount = parseFloat(document.getElementById('amount').value);
+            const extraPay = parseFloat(document.getElementById('extraPay').value) || 0;
+            const description = document.getElementById('description').value;
+            const isNight = document.getElementById('isNight').checked;
+
+            if (!date || !namesStr || isNaN(amount)) {
+                alert('Будь ласка, заповніть всі поля');
+                return;
+            }
+
+            const names = namesStr.split(',').map(n => n.trim()).filter(n => n !== "");
+            data.push({ id: Date.now(), date, names, amount, isNight, extraPay, description });
+            save();
+            renderDaily();
+            document.getElementById('amount').value = '';
+            document.getElementById('extraPay').value = '';
+            document.getElementById('description').value = '';
+            document.getElementById('isNight').checked = false;
+        }
+
+        function save() { 
+            localStorage.setItem('salary_data', JSON.stringify(data)); 
+            localStorage.setItem('hidden_workers', JSON.stringify(hiddenWorkers));
+        }
+
+        function getPeriod(dateStr) {
+            const date = new Date(dateStr);
+            const day = date.getDate();
+            const month = date.getMonth();
+            const year = date.getFullYear();
+            if (day >= 5 && day <= 19) {
+                return formatDateRange(new Date(year, month, 5), new Date(year, month, 19));
+            } else {
+                let start, end;
+                if (day <= 4) { start = new Date(year, month - 1, 20); end = new Date(year, month, 4); }
+                else { start = new Date(year, month, 20); end = new Date(year, month + 1, 4); }
+                return formatDateRange(start, end);
+            }
+        }
+
+        function formatDateRange(start, end) {
+            const f = (d) => d.toLocaleDateString('uk-UA', {day:'2-digit', month:'2-digit', year:'2-digit'});
+            return `${f(start)} - ${f(end)}`;
+        }
+
+        function calculateDailyStats(dateStr) {
+            const dayEntries = data.filter(e => e.date === dateStr && !e.isNight);
+            const totalSum = dayEntries.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
+            return { totalSum, percent: totalSum >= 5000 ? 0.4 : 0.3 };
+        }
+
+        function renderDaily() {
+            const tbody = document.getElementById('daily-body');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+            const dates = [...new Set(data.map(e => e.date))].sort().reverse();
+            
+            dates.forEach(date => {
+                const { percent } = calculateDailyStats(date);
+                const dailyEntries = data.filter(e => e.date === date);
+                
+                const dayEntries = dailyEntries.filter(e => !e.isNight);
+                let dailyDaySum = 0;
+                let dailyDaySalary = 0;
+
+                dayEntries.forEach(e => {
+                    const amount = parseFloat(e.amount) || 0;
+                    const extra = parseFloat(e.extraPay) || 0;
+                    const salaryPerPerson = ((amount * percent) / e.names.length) + extra;
+                    dailyDaySum += amount;
+                    dailyDaySalary += (amount * percent) + (extra * e.names.length);
+                    
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td>${new Date(date).toLocaleDateString('uk-UA')}${e.description ? `<span class="comment">${e.description}</span>` : ''}</td>
+                        <td>${e.names.join(', ')}</td>
+                        <td>${amount}</td>
+                        <td>${(percent * 100).toFixed(0)}%</td>
+                        <td>${salaryPerPerson.toFixed(2)}${extra > 0 ? ` (+${extra})` : ''}</td>
+                        <td><button onclick="deleteEntry(${e.id})" style="background:#ef4444; width:auto; padding:5px 10px;">Видалити</button></td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+
+                if (dayEntries.length > 0) {
+                    const summary = document.createElement('tr');
+                    summary.className = 'summary-row';
+                    summary.innerHTML = `<td colspan="2">Підсумок дня:</td><td>${dailyDaySum.toFixed(2)}</td><td>${(percent * 100).toFixed(0)}%</td><td>Разом З/П: ${dailyDaySalary.toFixed(2)}</td><td></td>`;
+                    tbody.appendChild(summary);
+                }
+
+                const nightEntries = dailyEntries.filter(e => e.isNight);
+                nightEntries.forEach(e => {
+                    const amount = parseFloat(e.amount) || 0;
+                    const extra = parseFloat(e.extraPay) || 0;
+                    const salaryPerPerson = ((amount * 0.5) / e.names.length) + extra;
+                    const tr = document.createElement('tr');
+                    tr.style.background = "#1e1b4b";
+                    tr.innerHTML = `
+                        <td>${new Date(date).toLocaleDateString('uk-UA')} (Ніч)${e.description ? `<span class="comment">${e.description}</span>` : ''}</td>
+                        <td>${e.names.join(', ')}</td>
+                        <td>${amount}</td>
+                        <td>50%</td>
+                        <td>${salaryPerPerson.toFixed(2)}${extra > 0 ? ` (+${extra})` : ''}</td>
+                        <td><button onclick="deleteEntry(${e.id})" style="background:#ef4444; width:auto; padding:5px 10px;">Видалити</button></td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            });
+        }
+
+        function deleteEntry(id) {
+            if (confirm('Видалити цей запис?')) { data = data.filter(e => e.id !== id); save(); renderDaily(); }
+        }
+
+        function renderReports() {
+            const tags = document.getElementById('user-tags');
+            if (!tags) return;
+            tags.innerHTML = '';
+            const allNames = new Set();
+            data.forEach(e => e.names.forEach(n => { if(!hiddenWorkers.includes(n)) allNames.add(n); }));
+
+            allNames.forEach(name => {
+                const div = document.createElement('div');
+                div.style = 'display:flex; align-items:center; gap:5px; background:#334155; padding:4px 12px; border-radius:16px;';
+                div.innerHTML = `<span class="user-tag" style="background:none; padding:0;" onclick="showUserReport('${name}')">${name}</span><span style="cursor:pointer;opacity:0.6;" onclick="hideWorker('${name}')">✕</span>`;
+                tags.appendChild(div);
+            });
+        }
+
+        function hideWorker(name) {
+            if (confirm(`Приховати працівника ${name}?`)) {
+                hiddenWorkers.push(name);
+                save();
+                renderReports();
+            }
+        }
+
+        function showUserReport(name) {
+            document.getElementById('current-worker-name').innerText = `Звіти для: ${name}`;
+            const tbody = document.getElementById('period-body');
+            tbody.innerHTML = '';
+            
+            const periods = {};
+            data.filter(e => e.names.includes(name)).forEach(e => {
+                const p = getPeriod(e.date);
+                const amount = parseFloat(e.amount) || 0;
+                const extra = parseFloat(e.extraPay) || 0;
+                const { percent } = calculateDailyStats(e.date);
+                const pValue = e.isNight ? 0.5 : percent;
+                const salary = ((amount * pValue) / e.names.length) + extra;
+                periods[p] = (periods[p] || 0) + salary;
+            });
+
+            Object.entries(periods).sort().reverse().forEach(([period, sum]) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td>${name}</td><td>${period}</td><td>${sum.toFixed(2)}</td>`;
+                tbody.appendChild(tr);
+            });
+        }
+
+        window.onload = renderDaily;
+    </script>
+</body>
+</html>
